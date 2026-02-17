@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Joueur</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+
+<body>
+  <div class="nav">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <!-- ✅ LOGO = lien vers l'accueil -->
+        <a class="logo-link" href="/">
+          <img class="logo" src="/static/logo_90+DATA.png" alt="90+DATA" />
+        </a>
+
+        <a class="nav-item active" href="/joueur">Joueur</a>
+        <a class="nav-item" href="/poste">Poste</a>
+        <a class="nav-item" href="/moments">Moments / Buts</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <h1>Heatmap</h1>
+
+    <div class="row">
+      <label>Match :</label>
+      <select id="matchSelect"></select>
+
+      <label>Joueur :</label>
+      <select id="playerSelect"></select>
+
+      <label>Mode :</label>
+      <select id="modeSelect">
+        <option value="full">Match entier</option>
+        <option value="halves">Par mi-temps</option>
+      </select>
+
+      <button id="reloadBtn">Afficher</button>
+      <span class="muted" id="info"></span>
+    </div>
+
+    <div id="chart"></div>
+
+    <br>
+    <br>
+
+    <h1 style="margin-top:18px;">Stats joueur</h1>
+    <div class="muted" id="statsNote">
+      Vitesses filtrées au-delà de 11 m/s et calculées côté serveur.
+    </div>
+    <div id="statsGrid" class="stats-grid"></div>
+
+    <br>
+    <br>
+
+    <h1 style="margin-top:18px;">Répartition des vitesses</h1>
+    <div class="muted">Pourcentage du temps passé dans chaque classe de vitesse (vitesse lissée).</div>
+    <div id="speedChart" style="margin-top:10px; height: 320px;"></div>
+  </div>
+
+  <script>
+    const matchSelect = document.getElementById("matchSelect");
+    const playerSelect = document.getElementById("playerSelect");
+    const modeSelect = document.getElementById("modeSelect");
+    const reloadBtn = document.getElementById("reloadBtn");
+    const info = document.getElementById("info");
+    const statsGrid = document.getElementById("statsGrid");
+    const statsNote = document.getElementById("statsNote");
+
+    async function fetchJSON(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(await r.text());
+      return await r.json();
+    }
+
+    async function loadMatches() {
+      const data = await fetchJSON(`/api/matches`);
+      matchSelect.innerHTML = "";
+      (data.matches || []).forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m; opt.textContent = m;
+        matchSelect.appendChild(opt);
+      });
+    }
+
+    async function loadPlayers(match) {
+      const data = await fetchJSON(`/api/players?match=${encodeURIComponent(match)}`);
+      playerSelect.innerHTML = "";
+
+      (data.players || []).forEach(p => {
+        const opt = document.createElement("option");
+
+        // compat string ("04") ou objet ({id/sensor, name})
+        const id = (typeof p === "string") ? p : (p.id || p.sensor || "");
+        const label = (typeof p === "string") ? p : (p.name || id);
+
+        opt.value = id;          // IMPORTANT: value = tracker id (ex "04")
+        opt.textContent = label; // affichage = nom du joueur (ex "ALVES L.")
+        playerSelect.appendChild(opt);
+      });
+    }
+
+    function fmt(x, digits=2) {
+      if (x === null || x === undefined) return "—";
+      if (typeof x === "number") return x.toFixed(digits);
+      return String(x);
+    }
+
+    function card(title, value, sub="") {
+      return `
+        <div class="stat-card">
+          <div class="stat-title">${title}</div>
+          <div class="stat-value">${value}</div>
+          ${sub ? `<div class="stat-sub">${sub}</div>` : ""}
+        </div>
+      `;
+    }
+
+    async function renderStats(match, player) {
+      if (!statsGrid || !statsNote) return;
+
+      statsNote.textContent = "Chargement des stats…";
+      statsGrid.innerHTML = "";
+
+      try {
+        const res = await fetchJSON(`/api/player_stats?match=${encodeURIComponent(match)}&player=${encodeURIComponent(player)}`);
+        if (res.error) {
+          statsNote.textContent = "Erreur stats: " + res.error;
+          return;
+        }
+        const s = res.stats;
+        if (!s) {
+          statsNote.textContent = "Erreur stats: format inattendu (champ stats manquant).";
+          return;
+        }
+
+        const vmax = s.max_speed_kmh;
+        const totalKm = s.total_distance_km;
+        const hsKm = s.high_speed_distance_km;
+        const hsTime = s.high_speed_time_s;
+        const sprint = s.sprint_count;
+        const filtered = s.filtered_segments;
+        const cap = s.speed_cap_ms;
+        const smooth = s.speed_smooth_s;
+
+        statsNote.textContent =
+          `Seuil aberrant: ${cap ?? 11} m/s (segments ignorés). Vitesse lissée: ${smooth ?? "?"} s. Segments filtrés: ${filtered ?? 0}.`;
+
+        let html = "";
+        html += card("Distance totale", `${fmt(totalKm, 3)} km`);
+        html += card("Vitesse max", `${fmt(vmax, 2)} km/h`, `Fenêtre ${smooth ?? "?"} s`);
+        html += card("Haute intensité", `${fmt(hsKm, 3)} km`, `Temps >19.8 km/h : ${fmt(hsTime, 1)} s`);
+        html += card("Nombre de sprints", `${fmt(sprint, 0)}`, "Détection côté serveur");
+        html += card("Qualité données", `${fmt(filtered, 0)} segments`, `Ignorés car > ${cap ?? 11} m/s`);
+
+        statsGrid.innerHTML = html;
+      } catch (err) {
+        statsNote.textContent = "Erreur stats (JS): " + err.message;
+        statsGrid.innerHTML = "";
+        console.error(err);
+      }
+    }
+
+    // ✅ Dégradé automatique rouge -> vert (adaptatif au nombre de classes)
+    function colorScale(n) {
+      const start = [0, 200, 83];    // vert
+      const end   = [255, 59, 48];   // rouge  
+      if (!n || n <= 1) return ["rgb(255,59,48)"];
+
+      const colors = [];
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const r = Math.round(start[0] + t * (end[0] - start[0]));
+        const g = Math.round(start[1] + t * (end[1] - start[1]));
+        const b = Math.round(start[2] + t * (end[2] - start[2]));
+        colors.push(`rgb(${r},${g},${b})`);
+      }
+      return colors;
+    }
+
+    async function renderSpeedChart(match, player) {
+      const el = document.getElementById("speedChart");
+      if (!el) return;
+
+      el.innerHTML = "<div class='muted'>Chargement du graphique…</div>";
+
+      try {
+        const res = await fetchJSON(`/api/speed_distribution?match=${encodeURIComponent(match)}&player=${encodeURIComponent(player)}`);
+        if (res.error) {
+          el.innerHTML = `<div class="muted">Erreur distribution: ${res.error}</div>`;
+          return;
+        }
+
+        // ✅ format backend: { kind, match, player, distribution: {labels, percent, ...} }
+        const dist = res.distribution || res;
+        const labels = dist.labels || [];
+        const percent = dist.percent || [];
+
+        if (!labels.length) {
+          el.innerHTML = "<div class='muted'>Aucune donnée de distribution.</div>";
+          return;
+        }
+
+        const trace = {
+          type: "bar",
+          x: labels,
+          y: percent,
+          hovertemplate: "%{x}<br>%{y:.2f}%<extra></extra>",
+          marker: {
+            color: colorScale(labels.length) // ✅ rouge -> vert
+          }
+        };
+
+        const layout = {
+          paper_bgcolor: "#0b1b2b",
+          plot_bgcolor: "#0b1b2b",
+          margin: { l: 55, r: 20, t: 10, b: 90 },
+          yaxis: { title: "% du temps", rangemode: "tozero" },
+          xaxis: { tickangle: -30 },
+          font: { color: "#e9eef5" },
+        };
+
+        Plotly.newPlot("speedChart", [trace], layout, { responsive: true, displayModeBar: false });
+      } catch (err) {
+        el.innerHTML = `<div class="muted">Erreur graphique vitesses (JS): ${err.message}</div>`;
+        console.error(err);
+      }
+    }
+
+    function pitchShapes(pitch, axisId="") {
+      const xa = "x" + axisId;
+      const ya = "y" + axisId;
+
+      const x0 = pitch.x_min, x1 = pitch.x_max;
+      const y0 = pitch.y_min, y1 = pitch.y_max;
+      const xm = (x0 + x1) / 2;
+      const ym = (y0 + y1) / 2;
+
+      const boxDepth = (x1 - x0) * 0.16;
+      const boxWidth = (y1 - y0) * 0.44;
+      const sixDepth = (x1 - x0) * 0.06;
+      const sixWidth = (y1 - y0) * 0.24;
+      const r = (x1 - x0) * 0.085;
+
+      return [
+        { type:"rect", xref:xa, yref:ya, x0, x1, y0, y1, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"line", xref:xa, yref:ya, x0:xm, x1:xm, y0, y1, line:{ width:2, color:"#fff" } },
+        { type:"circle", xref:xa, yref:ya, x0:xm-r, x1:xm+r, y0:ym-r, y1:ym+r, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+
+        { type:"rect", xref:xa, yref:ya, x0:x0, x1:x0+boxDepth, y0:ym-boxWidth/2, y1:ym+boxWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:xa, yref:ya, x0:x0, x1:x0+sixDepth, y0:ym-sixWidth/2, y1:ym+sixWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+
+        { type:"rect", xref:xa, yref:ya, x0:x1-boxDepth, x1:x1, y0:ym-boxWidth/2, y1:ym+boxWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:xa, yref:ya, x0:x1-sixDepth, x1:x1, y0:ym-sixWidth/2, y1:ym+sixWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+      ];
+    }
+
+    function heatTrace(x, y, axisSuffix="") {
+      return {
+        type: "histogram2dcontour",
+        x, y,
+        xaxis: "x" + axisSuffix,
+        yaxis: "y" + axisSuffix,
+        ncontours: 30,
+        contours: { coloring: "heatmap" },
+        showscale: false,
+        hoverinfo: "skip",
+        zmin: 1,
+        colorscale: [
+          [0.00, "rgba(0,0,0,0)"],
+          [0.05, "rgba(0,0,0,0)"],
+          [0.08, "#7fc8ff"],
+          [0.14, "#3fa9ff"],
+          [0.28, "#00ffb2"],
+          [0.44, "#7dff00"],
+          [0.60, "#ffe600"],
+          [0.75, "#ff9a00"],
+          [0.88, "#ff2a00"],
+          [1.00, "#2b0014"]
+        ]
+      };
+    }
+
+    async function render() {
+      const match = matchSelect.value;
+      const player = playerSelect.value;
+      const mode = modeSelect.value;
+      if (!match || !player) return;
+
+      info.textContent = "Chargement…";
+
+      const flip = (mode === "full") ? "1" : "0";
+
+      const data = await fetchJSON(
+        `/api/points_halves?match=${encodeURIComponent(match)}&player=${encodeURIComponent(player)}&flip=${flip}`
+      );
+
+      if (data.error) {
+        info.textContent = "Erreur: " + data.error;
+        return;
+      }
+
+      const pitch = data.pitch;
+
+      if (mode === "halves") {
+        info.textContent = `${match} — joueur ${player} | Mode: Mi-temps`;
+
+        const traces = [
+          heatTrace(data.first.x, data.first.y, ""),
+          heatTrace(data.second.x, data.second.y, "2")
+        ];
+
+        const layout = {
+          paper_bgcolor: "#0b1b2b",
+          plot_bgcolor: "#0b1b2b",
+          margin: { l: 20, r: 20, t: 60, b: 20 },
+
+          xaxis:  { domain: [0.00, 0.48], range: [pitch.x_min, pitch.x_max], visible: false, scaleanchor: "y",  scaleratio: 1 },
+          yaxis:  { domain: [0.00, 1.00], range: [pitch.y_min, pitch.y_max], visible: false },
+
+          xaxis2: { domain: [0.52, 1.00], range: [pitch.x_min, pitch.x_max], visible: false, scaleanchor: "y2", scaleratio: 1 },
+          yaxis2: { domain: [0.00, 1.00], range: [pitch.y_min, pitch.y_max], visible: false },
+
+          annotations: [
+            { text: "First half",  x: 0.24, y: 1.05, xref: "paper", yref: "paper", showarrow: false, font: { color:"#fff", size: 16 } },
+            { text: "Second half", x: 0.76, y: 1.05, xref: "paper", yref: "paper", showarrow: false, font: { color:"#fff", size: 16 } },
+          ],
+
+          shapes: [
+            ...pitchShapes(pitch, ""),
+            ...pitchShapes(pitch, "2")
+          ]
+        };
+
+        Plotly.newPlot("chart", traces, layout, { responsive: true, displayModeBar: false });
+
+      } else {
+        info.textContent = `${match} — joueur ${player} | Mode: Match entier (2e MT inversée)`;
+
+        const xAll = data.first.x.concat(data.second.x);
+        const yAll = data.first.y.concat(data.second.y);
+
+        const trace = heatTrace(xAll, yAll, "");
+
+        const layout = {
+          paper_bgcolor: "#0b1b2b",
+          plot_bgcolor: "#0b1b2b",
+          margin: { l: 20, r: 20, t: 60, b: 20 },
+          xaxis: { domain: [0, 1], range: [pitch.x_min, pitch.x_max], visible: false, scaleanchor: "y", scaleratio: 1 },
+          yaxis: { domain: [0, 1], range: [pitch.y_min, pitch.y_max], visible: false },
+          annotations: [
+            { text: "Match entier", x: 0.5, y: 1.05, xref: "paper", yref: "paper", showarrow: false, font: { color:"#fff", size: 16 } },
+          ],
+          shapes: [...pitchShapes(pitch, "")]
+        };
+
+        Plotly.newPlot("chart", [trace], layout, { responsive: true, displayModeBar: false });
+      }
+
+      await renderStats(match, player);
+      await renderSpeedChart(match, player);
+    }
+
+    async function init() {
+      await loadMatches();
+      if (matchSelect.value) await loadPlayers(matchSelect.value);
+      await render();
+
+      matchSelect.addEventListener("change", async () => {
+        await loadPlayers(matchSelect.value);
+        await render();
+      });
+
+      playerSelect.addEventListener("change", render);
+      modeSelect.addEventListener("change", render);
+      reloadBtn.addEventListener("click", render);
+    }
+
+    init().catch(err => {
+      info.textContent = "Erreur: " + err.message;
+      console.error(err);
+    });
+  </script>
+</body>
+</html>

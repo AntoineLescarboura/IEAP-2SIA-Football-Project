@@ -1,0 +1,275 @@
+:root{
+  --bg: #0b1b2b;
+  --panel: rgba(255,255,255,0.06);
+  --text: #e9eef5;
+  --muted: rgba(233,238,245,0.7);
+  --border: rgba(255,255,255,0.14);
+}
+
+*{ box-sizing:border-box; }
+
+body{
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.container{
+  max-width: 1200px;
+  padding: 18px;
+  margin: 0 auto;
+}
+
+h1,h2{ margin: 0 0 10px 0; }
+.muted{ color: var(--muted); font-size: 13px; }
+
+/* ===== Navbar (sur les pages internes seulement) ===== */
+.nav{
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(11,27,43,0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-inner{
+  display:flex;
+  gap:16px;
+  align-items:center;
+  justify-content:space-between;
+  padding: 18px 22px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.nav-left{
+  display:flex;
+  gap:10px;
+  align-items:center;
+  flex-wrap:wrap;
+}
+
+.logo-link{
+  display:flex;
+  align-items:center;
+  margin-right: 4px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  text-decoration:none;
+}
+
+.logo-link:hover{
+  background: rgba(255,255,255,0.05);
+}
+
+.logo{
+  height: 120px;        /* ⬅️ AUGMENTE ICI (50–60px idéal) */
+  width: auto;
+  display:block;
+}
+
+.nav a.nav-item{
+  text-decoration:none;
+  color: var(--text);
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.nav a.nav-item:hover{
+  border-color: var(--border);
+  background: rgba(255,255,255,0.05);
+}
+
+.nav a.nav-item.active{
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.25);
+}
+
+/* ===== Accueil: boutons ===== */
+.grid{
+  display:grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.card-btn{
+  display:block;
+  text-decoration:none;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 18px;
+  transition: transform 0.08s ease, background 0.1s ease;
+}
+
+.card-btn:hover{
+  transform: translateY(-2px);
+  background: rgba(255,255,255,0.08);
+}
+
+.card-btn strong{ display:block; font-size: 16px; margin-bottom: 6px; }
+.card-btn span{ color: var(--muted); font-size: 13px; }
+
+/* ===== Page Joueur: controls ===== */
+.row{
+  display:flex;
+  gap:12px;
+  align-items:center;
+  flex-wrap:wrap;
+  margin: 12px 0;
+}
+
+select, button{
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.06);
+  color: var(--text);
+}
+
+button{ cursor:pointer; }
+
+.checkbox{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+
+#chart{
+  width: min(1200px, 98vw);
+  height: min(650px, 75vh);
+}
+
+
+/* ===== Fix dropdowns (select) ===== */
+
+/* Select fermé */
+select {
+  background-color: rgba(255,255,255,0.08);
+  color: #e9eef5;
+  border: 1px solid rgba(255,255,255,0.25);
+}
+
+/* Options dans le menu déroulant */
+select option {
+  background-color: #0b1b2b;   /* fond sombre */
+  color: #e9eef5;              /* texte lisible */
+}
+
+/* Option survolée / sélectionnée */
+select option:checked,
+select option:hover {
+  background-color: #1c3550;
+  color: #ffffff;
+}
+
+/* Pour Firefox (important) */
+select:-moz-focusring {
+  color: transparent;
+  text-shadow: 0 0 0 #e9eef5;
+}
+
+/* ===== Player stats cards ===== */
+.stats-grid{
+  display:grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.stat-card{
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 18px;
+  padding: 14px 14px 12px 14px;
+}
+
+.stat-title{
+  font-size: 13px;
+  color: rgba(233,238,245,0.75);
+  margin-bottom: 6px;
+}
+
+.stat-value{
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.stat-sub{
+  margin-top: 6px;
+  font-size: 12px;
+  color: rgba(233,238,245,0.7);
+}
+
+.badge{
+  display:inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.06);
+  margin-left: 8px;
+}
+
+
+.simple-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.simple-table th, .simple-table td {
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  padding: 10px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.simple-table th {
+  color: rgba(233,238,245,0.9);
+  font-weight: 600;
+}
+
+.simple-table td {
+  color: rgba(233,238,245,0.85);
+}
+
+.chip{
+  display:inline-block;
+  padding:6px 10px;
+  border-radius:999px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.14);
+  color:#e9eef5;
+  font-size: 12px;
+  margin: 2px 6px 2px 0;
+  white-space: nowrap;
+}
+
+.stat-up { color: #2ee59d; font-weight: 700; }   /* vert */
+.stat-down { color: #ff5b6b; font-weight: 700; } /* rouge */
+.stat-eq { color: #e9eef5; font-weight: 700; }   /* blanc */
+
+/* ===== Couleurs comparaison poste ===== */
+.simple-table td.stat-up {
+  color: #36d399 !important;   /* vert */
+  font-weight: 700;
+}
+
+.simple-table td.stat-down {
+  color: #f87171 !important;   /* rouge */
+  font-weight: 700;
+}
+
+.simple-table td.stat-eq {
+  color: #e9eef5 !important;   /* blanc (comme le reste) */
+  font-weight: 700;
+}

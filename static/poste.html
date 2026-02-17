@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Poste</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="nav">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="logo-link" href="/">
+          <img class="logo" src="/static/logo_90+DATA.png" alt="90+DATA" />
+        </a>
+        <a class="nav-item" href="/joueur">Joueur</a>
+        <a class="nav-item active" href="/poste">Poste</a>
+        <a class="nav-item" href="/moments">Moments / Buts</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <h1>Poste</h1>
+
+    <div class="row">
+      <label>Poste :</label>
+      <select id="posteSelect"></select>
+      <button id="reloadBtn">Afficher</button>
+      <span class="muted" id="info"></span>
+    </div>
+
+    <!-- Moyenne poste -->
+    <div id="posteAvgWrap" style="margin-top:16px;"></div>
+
+    <!-- Liste joueurs -->
+    <div id="results" style="margin-top:14px;"></div>
+  </div>
+
+  <script>
+    const posteSelect = document.getElementById("posteSelect");
+    const reloadBtn = document.getElementById("reloadBtn");
+    const info = document.getElementById("info");
+    const posteAvgWrap = document.getElementById("posteAvgWrap");
+    const results = document.getElementById("results");
+
+    const METRIC_INFO = {
+      total_distance_km:      { label: "Distance totale", unit: "km",   digits: 3 },
+      high_speed_distance_km: { label: "Haute intensité", unit: "km",   digits: 3 },
+      max_speed_kmh:          { label: "Vitesse max",     unit: "km/h", digits: 2 },
+      sprint_count:           { label: "Nombre de sprints", unit: "",   digits: 0 },
+    };
+
+    async function fetchJSON(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(await r.text());
+      return await r.json();
+    }
+
+    function fmt(v, digits=2) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      if (typeof v !== "number") return String(v);
+      return v.toFixed(digits);
+    }
+
+    function statCard(title, value, sub="") {
+      return `
+        <div class="stat-card">
+          <div class="stat-title">${title}</div>
+          <div class="stat-value">${value}</div>
+          ${sub ? `<div class="stat-sub">${sub}</div>` : ""}
+        </div>
+      `;
+    }
+
+    function isClose(a, b, eps=1e-6, rel=0.001) {
+      if (a === null || a === undefined || b === null || b === undefined) return false;
+      const da = Math.abs(a - b);
+      const scale = Math.max(Math.abs(b), eps);
+      return (da / scale) < rel;
+    }
+
+    // ✅ vert si au-dessus, rouge si en dessous, blanc si ~égal
+    function classForStat(playerVal, posteVal) {
+      if (playerVal === null || playerVal === undefined || posteVal === null || posteVal === undefined) return "";
+      if (isClose(playerVal, posteVal)) return "stat-eq";
+      if (playerVal > posteVal) return "stat-up";
+      return "stat-down";
+    }
+
+    async function loadPostes() {
+      info.textContent = "Chargement des postes…";
+      results.innerHTML = "";
+      posteAvgWrap.innerHTML = "";
+      posteSelect.innerHTML = "";
+
+      const data = await fetchJSON("/api/postes");
+      const postes = (data.postes || []);
+      if (!postes.length) {
+        info.textContent = "Aucun poste trouvé (as-tu build l’index ?).";
+        return;
+      }
+
+      for (const p of postes) {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = p;
+        posteSelect.appendChild(opt);
+      }
+      info.textContent = "";
+    }
+
+    function renderPosteAvg(payload) {
+      const metricKeys = payload.metrics || [];
+      const avg = payload.poste_avg || {};
+
+      let html = `
+        <h2 style="margin: 12px 0 8px;">Moyenne du poste</h2>
+        <div class="stats-grid">
+      `;
+
+      for (const key of metricKeys) {
+        const meta = METRIC_INFO[key] || { label: key, unit: "", digits: 2 };
+        const v = avg[key];
+        html += statCard(
+          meta.label,
+          `${fmt(v, meta.digits)}${meta.unit ? " " + meta.unit : ""}`,
+          "Tous joueurs & matchs à ce poste"
+        );
+      }
+
+      html += `</div>`;
+      posteAvgWrap.innerHTML = html;
+    }
+
+    // ✅ Fusionne les joueurs qui ont le même NOM P.
+    // - sensors concat
+    // - matches union
+    // - count somme
+    // - stats: moyenne pondérée par count (nb matchs)
+    function mergePlayersByName(players, metricKeys) {
+      const groups = new Map();
+
+      for (const p of players) {
+        const name = (p.name || "—").trim();
+        const count = (p.count ?? (p.matches ? p.matches.length : 0)) || 0;
+
+        if (!groups.has(name)) {
+          groups.set(name, {
+            name,
+            sensors: [],
+            matchesSet: new Set(),
+            count: 0,
+            // accumulate weighted sums for each metric
+            wsum: Object.fromEntries(metricKeys.map(k => [k, 0])),
+            wcount: Object.fromEntries(metricKeys.map(k => [k, 0])),
+          });
+        }
+
+        const g = groups.get(name);
+
+        if (p.sensor) g.sensors.push(String(p.sensor));
+
+        if (Array.isArray(p.matches)) {
+          for (const m of p.matches) g.matchesSet.add(m);
+        }
+
+        g.count += count;
+
+        // p.avg contient déjà la moyenne par match pour ce joueur à ce poste
+        const avg = p.avg || {};
+        for (const k of metricKeys) {
+          const v = avg[k];
+          if (typeof v === "number" && Number.isFinite(v) && count > 0) {
+            g.wsum[k] += v * count;
+            g.wcount[k] += count;
+          }
+        }
+      }
+
+      const merged = [];
+      for (const g of groups.values()) {
+        const avg = {};
+        for (const k of metricKeys) {
+          avg[k] = (g.wcount[k] > 0) ? (g.wsum[k] / g.wcount[k]) : null;
+        }
+
+        merged.push({
+          name: g.name,
+          sensor: Array.from(new Set(g.sensors)).sort().join(", "),
+          count: g.count,
+          matches: Array.from(g.matchesSet).sort(),
+          avg
+        });
+      }
+
+      // tri: count desc puis nom
+      merged.sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name));
+      return merged;
+    }
+
+    function renderPlayers(payload) {
+      const rawPlayers = payload.players || [];
+      const metricKeys = payload.metrics || [];
+      const posteAvg = payload.poste_avg || {};
+
+      if (!rawPlayers.length) {
+        results.innerHTML = `<div class="muted">Aucun joueur trouvé pour ce poste.</div>`;
+        return;
+      }
+
+      // ✅ Fusion par nom
+      const players = mergePlayersByName(rawPlayers, metricKeys);
+
+      let html = `
+        <div class="muted" style="margin-bottom:10px;">
+          Poste : <b>${payload.poste}</b> — ${players.length} joueur(s) (noms uniques)
+        </div>
+
+        <table class="simple-table">
+          <thead>
+            <tr>
+              <th>Nom</th>
+              <th>Sensor</th>
+              <th># matchs</th>
+      `;
+
+      for (const key of metricKeys) {
+        const meta = METRIC_INFO[key] || { label: key };
+        html += `<th>${meta.label}</th>`;
+      }
+
+      html += `
+            </tr>
+          </thead>
+          <tbody>
+      `;
+
+      for (const p of players) {
+        html += `<tr>
+          <td>${p.name || "—"}</td>
+          <td>${p.sensor || "—"}</td>
+          <td>${p.count ?? 0}</td>
+        `;
+
+        // ✅ couleur sur toutes les stats (pas sur # matchs)
+        for (const key of metricKeys) {
+          const meta = METRIC_INFO[key] || { unit: "", digits: 2 };
+          const v = (p.avg || {})[key];
+          const a = posteAvg[key];
+          const cls = classForStat(v, a);
+
+          html += `<td class="${cls}">${fmt(v, meta.digits)}${meta.unit ? " " + meta.unit : ""}</td>`;
+        }
+
+        html += `</tr>`;
+      }
+
+      html += `</tbody></table>`;
+      results.innerHTML = html;
+    }
+
+    async function loadCompare() {
+      const poste = posteSelect.value;
+      if (!poste) return;
+
+      info.textContent = "Chargement…";
+      results.innerHTML = "";
+      posteAvgWrap.innerHTML = "";
+
+      try {
+        const data = await fetchJSON(`/api/poste_compare?poste=${encodeURIComponent(poste)}`);
+        if (data.error) {
+          info.textContent = data.error;
+          return;
+        }
+        info.textContent = "";
+        renderPosteAvg(data);
+        renderPlayers(data);
+      } catch (err) {
+        info.textContent = "Erreur: " + err.message;
+        console.error(err);
+      }
+    }
+
+    async function init() {
+      await loadPostes();
+      await loadCompare();
+      posteSelect.addEventListener("change", loadCompare);
+      reloadBtn.addEventListener("click", loadCompare);
+    }
+
+    init();
+  </script>
+</body>
+</html>

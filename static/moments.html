@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Moments / Buts</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+
+  <style>
+    .container { position: relative; }
+
+    /* ✅ Layout terrain + box (plus de chevauchement) */
+    .main-grid{
+      display:flex;
+      gap:18px;
+      align-items:flex-start;
+    }
+
+    .pitch-wrap{
+      flex:1;
+      min-width:0; /* important pour Plotly en flex */
+      position: relative;
+      width:auto;
+    }
+
+    /* ✅ encadré buts à droite (sticky) */
+    .goals-box{
+      position: sticky;
+      top: 110px;
+      width: 300px;
+      padding: 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      backdrop-filter: blur(10px);
+      z-index: 5;
+    }
+    .goals-title{
+      font-weight: 700;
+      margin-bottom: 10px;
+      display:flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .goals-sub{ font-size: 12px; opacity: 0.7; }
+    .goals-list{
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 240px; overflow:auto; padding-right: 4px;
+    }
+    .goal-row{
+      display: flex; gap: 10px; align-items: baseline;
+      padding: 6px 8px; border-radius: 10px;
+      background: rgba(255,255,255,0.03);
+    }
+    .goal-minute{ min-width: 58px; font-weight: 700; opacity: 0.95; }
+    .goal-scorer{
+      opacity: 0.95; overflow:hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* ✅ Mini légende vitesse */
+    .speed-legend{
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      width: 170px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.25);
+      backdrop-filter: blur(8px);
+      z-index: 6;
+      pointer-events: none;
+      color: #fff;
+      font-size: 12px;
+    }
+    .legend-bar{
+      height: 10px;
+      border-radius: 999px;
+      margin: 6px 0 6px 0;
+      background: linear-gradient(90deg,
+        rgb(0,200,83),
+        rgb(255,230,0),
+        rgb(255,59,48)
+      );
+    }
+    .legend-row{
+      display:flex;
+      justify-content: space-between;
+      opacity: 0.9;
+    }
+
+    /* ✅ Slider + marks */
+    .slider-wrap{
+      position: relative;
+      width: 100%;
+      padding-top: 14px;
+    }
+    .slider-marks{
+      position:absolute;
+      left:0; right:0;
+      top: 2px;
+      height: 12px;
+      pointer-events:none;
+    }
+    .mark{
+      position:absolute;
+      top:0;
+      width:2px;
+      height:12px;
+      background: rgba(255,255,255,0.30);
+    }
+    .mark.ht{
+      height: 16px;
+      background: rgba(255,255,255,0.8);
+    }
+    .mark.goal{
+      height: 16px;
+      background: rgb(255,59,48);
+    }
+    .mark-label{
+      position:absolute;
+      top:-14px;
+      transform: translateX(-50%);
+      font-size: 11px;
+      opacity: 0.85;
+      white-space: nowrap;
+    }
+
+    /* ✅ responsive */
+    @media (max-width: 980px){
+      .main-grid{ flex-direction: column; }
+      .goals-box{
+        position: relative;
+        top:auto;
+        width:100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="nav">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="logo-link" href="/">
+          <img class="logo" src="/static/logo_90+DATA.png" alt="90+DATA" />
+        </a>
+        <a class="nav-item" href="/joueur">Joueur</a>
+        <a class="nav-item" href="/poste">Poste</a>
+        <a class="nav-item active" href="/moments">Moments / Buts</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <h1>Moments / Buts</h1>
+
+    <div class="row">
+      <label>Match :</label>
+      <select id="matchSelect"></select>
+
+      <label>Joueur :</label>
+      <select id="playerSelect"></select>
+
+      <label style="margin-left:10px;">Vitesse :</label>
+      <select id="speedSelect">
+        <option value="1">x1</option>
+        <option value="2" selected>x2</option>
+        <option value="4">x4</option>
+      </select>
+
+      <button id="loadBtn">Charger</button>
+      <button id="playBtn" disabled>▶ Play</button>
+      <button id="pauseBtn" disabled>⏸ Pause</button>
+
+      <span class="muted" id="info"></span>
+    </div>
+
+    <div class="main-grid">
+      <div class="pitch-wrap">
+        <div id="pitchChart" style="width:100%;height:min(650px,70vh);"></div>
+
+        <div class="speed-legend">
+          <div style="font-weight:700; opacity:0.95;">Vitesse</div>
+          <div class="legend-bar"></div>
+          <div class="legend-row">
+            <span>lent</span><span>rapide</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="goalsBox" class="goals-box">
+        <div class="muted">Choisis un match…</div>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <div class="row" style="gap:14px; align-items:center;">
+        <div class="muted" style="min-width:220px;">
+          Minute : <b id="minuteLabel">0</b>
+        </div>
+
+        <div class="slider-wrap" style="flex:1;">
+          <div id="sliderMarks" class="slider-marks"></div>
+          <input id="minuteSlider" type="range" min="0" max="0" step="1" value="0" style="width:100%;" />
+        </div>
+
+        <div class="muted" style="min-width:260px;">
+          Fenêtre : <b>2 min avant</b> / <b>1 min après</b>
+        </div>
+      </div>
+
+      <div class="muted" style="margin-top:6px;">
+        Points blancs = partenaires, trace = joueur (couleur selon vitesse). Marques rouges = buts.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const matchSelect = document.getElementById("matchSelect");
+    const playerSelect = document.getElementById("playerSelect");
+    const speedSelect = document.getElementById("speedSelect");
+    const loadBtn = document.getElementById("loadBtn");
+    const playBtn = document.getElementById("playBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const info = document.getElementById("info");
+
+    const minuteSlider = document.getElementById("minuteSlider");
+    const minuteLabel = document.getElementById("minuteLabel");
+    const sliderMarks = document.getElementById("sliderMarks");
+    const goalsBox = document.getElementById("goalsBox");
+
+    let tracking = null;
+    let frames = [];
+    let baseLayout = null;
+    let timer = null;
+    let frameIdx = 0;
+
+    let minuteLabels = [];        // labels affichés sur le slider (index -> label)
+    let minuteToSecond = [];      // index -> secondes football
+    let halftimeIndex = null;     // index du "HT" (non sélectionnable mais marqué)
+    let goalsForMatch = [];       // [{minute:"45+2", scorer:"..."}]
+
+    async function fetchJSON(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(await r.text());
+      return await r.json();
+    }
+
+    function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+
+    function speedColorscale() {
+      return [
+        [0.00, "rgb(0,200,83)"],
+        [0.50, "rgb(255,230,0)"],
+        [1.00, "rgb(255,59,48)"]
+      ];
+    }
+
+    // ---------- BUTS ----------
+    function renderGoalsBox(match, goals) {
+      if (!goals || !goals.length) {
+        goalsBox.innerHTML = `
+          <div class="goals-title">
+            <span>Buts VOTRE EQUIPE</span>
+            <span class="goals-sub">${match || ""}</span>
+          </div>
+          <div class="muted">Pas de buts pour VOTRE EQUIPE lors de ce match ou données manquantes</div>
+        `;
+        return;
+      }
+
+      let html = `
+        <div class="goals-title">
+          <span>Buts VOTRE EQUIPE</span>
+          <span class="goals-sub">${match}</span>
+        </div>
+        <div class="goals-list">
+      `;
+
+      for (const g of goals) {
+        html += `
+          <div class="goal-row">
+            <div class="goal-minute">${g.minute}'</div>
+            <div class="goal-scorer">${g.scorer}</div>
+          </div>
+        `;
+      }
+      html += `</div>`;
+      goalsBox.innerHTML = html;
+    }
+
+    async function loadGoalsForMatch(match) {
+      goalsForMatch = [];
+      if (!match) {
+        goalsBox.innerHTML = `<div class="muted">Choisis un match…</div>`;
+        return;
+      }
+      goalsBox.innerHTML = `<div class="muted">Chargement des buts…</div>`;
+      try {
+        const data = await fetchJSON(`/api/match_goals?match=${encodeURIComponent(match)}`);
+        if (data.error) throw new Error(data.error);
+        goalsForMatch = data.goals || [];
+        renderGoalsBox(match, goalsForMatch);
+      } catch (e) {
+        goalsBox.innerHTML = `<div class="muted">Erreur buts: ${e.message}</div>`;
+      }
+    }
+
+    // ---------- MATCH / PLAYERS ----------
+    async function loadMatches() {
+      const data = await fetchJSON("/api/matches");
+      matchSelect.innerHTML = "";
+      (data.matches || []).forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        matchSelect.appendChild(opt);
+      });
+    }
+
+    async function loadPlayers(match) {
+      const data = await fetchJSON(`/api/players?match=${encodeURIComponent(match)}`);
+      playerSelect.innerHTML = "";
+      (data.players || []).forEach(p => {
+        const opt = document.createElement("option");
+        const id = (typeof p === "string") ? p : (p.sensor || p.id || "");
+        const label = (typeof p === "string") ? p : (p.name || id);
+        opt.value = id;
+        opt.textContent = label;
+        playerSelect.appendChild(opt);
+      });
+    }
+
+    function pitchShapes(pitch) {
+      const x0 = pitch.x_min, x1 = pitch.x_max;
+      const y0 = pitch.y_min, y1 = pitch.y_max;
+      const xm = (x0 + x1) / 2;
+      const ym = (y0 + y1) / 2;
+
+      const boxDepth = (x1 - x0) * 0.16;
+      const boxWidth = (y1 - y0) * 0.44;
+      const sixDepth = (x1 - x0) * 0.06;
+      const sixWidth = (y1 - y0) * 0.24;
+      const r = (x1 - x0) * 0.085;
+
+      return [
+        { type:"rect", xref:"x", yref:"y", x0, x1, y0, y1, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"line", xref:"x", yref:"y", x0:xm, x1:xm, y0, y1, line:{ width:2, color:"#fff" } },
+        { type:"circle", xref:"x", yref:"y", x0:xm-r, x1:xm+r, y0:ym-r, y1:ym+r, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:"x", yref:"y", x0:x0, x1:x0+boxDepth, y0:ym-boxWidth/2, y1:ym+boxWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:"x", yref:"y", x0:x0, x1:x0+sixDepth, y0:ym-sixWidth/2, y1:ym+sixWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:"x", yref:"y", x0:x1-boxDepth, x1:x1, y0:ym-boxWidth/2, y1:ym+boxWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+        { type:"rect", xref:"x", yref:"y", x0:x1-sixDepth, x1:x1, y0:ym-sixWidth/2, y1:ym+sixWidth/2, line:{ width:2, color:"#fff" }, fillcolor:"rgba(0,0,0,0)" },
+      ];
+    }
+
+    function stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      playBtn.disabled = !tracking;
+      pauseBtn.disabled = true;
+    }
+
+    function play() {
+      if (!frames.length) return;
+      const speed = Number(speedSelect.value || 2);
+
+      stop();
+      playBtn.disabled = true;
+      pauseBtn.disabled = false;
+
+      timer = setInterval(() => {
+        frameIdx = Math.min(frameIdx + speed, frames.length - 1);
+        Plotly.animate("pitchChart", [frames[frameIdx].name], {
+          transition: { duration: 0 },
+          frame: { duration: 0, redraw: false }
+        });
+        if (frameIdx >= frames.length - 1) stop();
+      }, 40);
+    }
+
+    /* ======================= SLIDER: uniquement minutes jouées par le joueur ======================= */
+
+    function minuteLabelToSecond(lbl) {
+      const s = String(lbl).trim();
+      if (s === "HT") return null;
+      if (s.includes("+")) {
+        const [a,b] = s.split("+");
+        const base = parseInt(a, 10);
+        const add = parseInt(b, 10);
+        if (!Number.isFinite(base) || !Number.isFinite(add)) return null;
+        return (base + add) * 60;
+      }
+      const m = parseInt(s, 10);
+      if (!Number.isFinite(m)) return null;
+      return m * 60;
+    }
+
+    function getPlayedSecondRangeForFocus() {
+      const focus = playerSelect.value;
+      if (!tracking || !tracking.timeline || !tracking.players || !tracking.players[focus]) return null;
+
+      const tl = tracking.timeline;
+      const p = tracking.players[focus];
+      const n = Math.min(tl.length, p.x.length, p.y.length);
+
+      let first = null, last = null;
+      for (let i = 0; i < n; i++) {
+        if (p.x[i] != null && p.y[i] != null) { first = tl[i]; break; }
+      }
+      if (first == null) return null;
+
+      for (let i = n - 1; i >= 0; i--) {
+        if (p.x[i] != null && p.y[i] != null) { last = tl[i]; break; }
+      }
+      if (last == null) return null;
+
+      return { firstSecond: first, lastSecond: last };
+    }
+
+    async function buildFootballMinuteLabels(match) {
+      const played = getPlayedSecondRangeForFocus();
+      if (!played) {
+        minuteLabels = ["0"];
+        minuteToSecond = [0];
+        halftimeIndex = null;
+        minuteSlider.min = "0";
+        minuteSlider.max = "0";
+        minuteSlider.value = "0";
+        return;
+      }
+
+      // 1) temps additionnel (depuis tracking.time_info si dispo)
+      const ti = tracking.time_info || {};
+      let fhAdded = 0;
+      let shAdded = 0;
+
+      if (Number.isFinite(ti.first_half_minutes)) fhAdded = Math.max(0, Math.round(ti.first_half_minutes - 45));
+      if (Number.isFinite(ti.second_half_minutes)) shAdded = Math.max(0, Math.round(ti.second_half_minutes - 45));
+
+      const fhSeconds = (45 + fhAdded) * 60;
+
+      // 2) full labels + full seconds (football)
+      const fullLabels = [];
+      const fullSeconds = [];
+
+      for (let m = 0; m <= 45; m++) { fullLabels.push(String(m)); fullSeconds.push(m * 60); }
+      for (let k = 1; k <= fhAdded; k++) { fullLabels.push(`45+${k}`); fullSeconds.push((45 + k) * 60); }
+
+      const halftimeFullIndex = fullLabels.length;
+      fullLabels.push("HT"); fullSeconds.push(fhSeconds);
+
+      for (let m = 45; m <= 90; m++) { fullLabels.push(String(m)); fullSeconds.push(fhSeconds + (m - 45) * 60); }
+      for (let k = 1; k <= shAdded; k++) { fullLabels.push(`90+${k}`); fullSeconds.push(fhSeconds + (45 + k) * 60); }
+
+      // 3) filtrer = uniquement minutes où le joueur est sur le terrain
+      minuteLabels = [];
+      minuteToSecond = [];
+      halftimeIndex = null;
+
+      for (let i = 0; i < fullLabels.length; i++) {
+        const lbl = fullLabels[i];
+        const sec = fullSeconds[i];
+
+        if (sec < played.firstSecond || sec > played.lastSecond) continue;
+
+        if (lbl === "HT") {
+          halftimeIndex = minuteLabels.length;
+        }
+
+        minuteLabels.push(lbl);
+        minuteToSecond.push(sec);
+      }
+
+      if (minuteLabels.length === 0) {
+        minuteLabels = ["0"];
+        minuteToSecond = [0];
+        halftimeIndex = null;
+      }
+
+      // 4) config slider
+      minuteSlider.min = "0";
+      minuteSlider.max = String(minuteLabels.length - 1);
+      minuteSlider.step = "1";
+      minuteSlider.value = String(clamp(Number(minuteSlider.value || 0), 0, minuteLabels.length - 1));
+    }
+
+    function indexForMinuteLabel(lbl) {
+      return minuteLabels.indexOf(lbl);
+    }
+
+    function renderSliderMarks() {
+      sliderMarks.innerHTML = "";
+      const maxIdx = Math.max(1, minuteLabels.length - 1);
+
+      // HT
+      if (halftimeIndex != null) {
+        const pct = (halftimeIndex / maxIdx) * 100;
+        const m = document.createElement("div");
+        m.className = "mark ht";
+        m.style.left = `calc(${pct}% - 1px)`;
+        sliderMarks.appendChild(m);
+
+        const t = document.createElement("div");
+        t.className = "mark-label";
+        t.style.left = `${pct}%`;
+        t.textContent = "MI-TEMPS";
+        sliderMarks.appendChild(t);
+      }
+
+      // buts (rouges) - seulement ceux qui existent dans la timeline filtrée
+      for (const g of (goalsForMatch || [])) {
+        const idx = indexForMinuteLabel(String(g.minute).trim());
+        if (idx < 0) continue;
+        const pct = (idx / maxIdx) * 100;
+
+        const m = document.createElement("div");
+        m.className = "mark goal";
+        m.style.left = `calc(${pct}% - 1px)`;
+        sliderMarks.appendChild(m);
+      }
+    }
+
+    function getSelectedIndexSafe() {
+      let idx = Number(minuteSlider.value || 0);
+      idx = clamp(idx, 0, minuteLabels.length - 1);
+
+      // si HT sélectionné, on saute à droite sans bloquer le glissement
+      if (idx === halftimeIndex) idx = Math.min(idx + 1, minuteLabels.length - 1);
+
+      return idx;
+    }
+
+    function selectedMinuteLabel() {
+      const idx = getSelectedIndexSafe();
+      return minuteLabels[idx] || "0";
+    }
+
+    function selectedSecond() {
+      const idx = getSelectedIndexSafe();
+      return minuteToSecond[idx] || 0;
+    }
+
+    /* ============================================================================================ */
+
+    // ---------- Frames (fenêtre fixe 2min avant / 1min après) ----------
+    function buildFramesAroundSelected() {
+      const match = matchSelect.value;
+      const focus = playerSelect.value;
+      if (!tracking || !tracking.timeline || !tracking.players) return null;
+
+      const pitch = tracking.pitch;
+      const tl = tracking.timeline;
+
+      const centerS = selectedSecond();
+      const t0 = Math.max(0, centerS - 120);   // 2 minutes avant
+      const t1 = centerS + 60;                 // 1 minute après
+
+      // indices timeline (tl est monotone)
+      let startIdx = 0;
+      while (startIdx < tl.length && tl[startIdx] < t0) startIdx++;
+      let endIdx = startIdx;
+      while (endIdx < tl.length && tl[endIdx] <= t1) endIdx++;
+
+      if (endIdx <= startIdx) return null;
+
+      const baseTraces = [
+        { type:"scatter", mode:"markers", x:[], y:[], marker:{ size:8, color:"#ffffff", opacity:0.85 }, hoverinfo:"skip" },
+        { type:"scatter", mode:"markers", x:[], y:[], marker:{ size:10, color:"#00ffd0", opacity:1.0 }, hoverinfo:"skip" },
+        { type:"scatter", mode:"lines", x:[], y:[], line:{ width:3, color:"#00ffd0" }, opacity:0.35, hoverinfo:"skip" },
+        {
+          type:"scatter", mode:"markers", x:[], y:[],
+          marker:{ size:7, color:[], colorscale:speedColorscale(), cmin:0, cmax:1, opacity:0.95 },
+          hoverinfo:"skip"
+        }
+      ];
+
+      baseLayout = {
+        paper_bgcolor: "#0b1b2b",
+        plot_bgcolor: "#0b1b2b",
+        margin: { l: 20, r: 20, t: 50, b: 20 },
+        xaxis: { range: [pitch.x_min, pitch.x_max], visible: false, scaleanchor: "y", scaleratio: 1 },
+        yaxis: { range: [pitch.y_min, pitch.y_max], visible: false },
+        shapes: [...pitchShapes(pitch)],
+        showlegend: false,
+        annotations: [
+          { text: `${match} — minute ${selectedMinuteLabel()} (−2min / +1min)`,
+            x: 0.5, y: 1.05, xref:"paper", yref:"paper", showarrow:false, font:{color:"#fff", size: 16} }
+        ],
+      };
+
+      const allPlayers = Object.keys(tracking.players);
+      const mates = allPlayers.filter(p => p !== focus);
+
+      frames = [];
+      const traceX = [];
+      const traceY = [];
+      const traceC = [];
+
+      let prevFx = null, prevFy = null, prevT = null;
+
+      for (let i = startIdx; i < endIdx; i++) {
+        const t = tl[i];
+
+        // partenaires
+        const matesX = [];
+        const matesY = [];
+        for (const p of mates) {
+          const arr = tracking.players[p];
+          if (!arr || i >= arr.x.length) continue;
+          const x = arr.x[i], y = arr.y[i];
+          if (x == null || y == null) continue;
+          matesX.push(x); matesY.push(y);
+        }
+
+        // focus
+        const f = tracking.players[focus];
+        let fx = null, fy = null;
+        if (f && i < f.x.length) { fx = f.x[i]; fy = f.y[i]; }
+
+        if (fx != null && fy != null) {
+          traceX.push(fx);
+          traceY.push(fy);
+
+          let speed = 0;
+          if (prevFx != null && prevFy != null && prevT != null) {
+            const dt = (t - prevT);
+            if (dt > 0) speed = Math.hypot(fx - prevFx, fy - prevFy) / dt;
+          }
+
+          const s01 = clamp(speed / 8.0, 0, 1);
+          traceC.push(s01);
+
+          prevFx = fx; prevFy = fy; prevT = t;
+        } else {
+          prevFx = null; prevFy = null; prevT = null;
+        }
+
+        frames.push({
+          name: `f${i}`,
+          data: [
+            { x: matesX, y: matesY },
+            { x: fx != null ? [fx] : [], y: fy != null ? [fy] : [] },
+            { x: traceX.slice(), y: traceY.slice() },
+            { x: traceX.slice(), y: traceY.slice(), marker: { color: traceC.slice() } }
+          ]
+        });
+      }
+
+      return { baseTraces, baseLayout };
+    }
+
+    async function loadTracking() {
+      const match = matchSelect.value;
+      if (!match) return;
+
+      info.textContent = "Chargement tracking…";
+      stop();
+      playBtn.disabled = true;
+      pauseBtn.disabled = true;
+
+      const data = await fetchJSON(`/api/match_tracking?match=${encodeURIComponent(match)}&dt_ms=200`);
+      if (data.error) throw new Error(data.error);
+
+      tracking = data;
+
+      // labels + marks (en fonction du joueur choisi)
+      await buildFootballMinuteLabels(match);
+      renderSliderMarks();
+
+      playBtn.disabled = false;
+      info.textContent = "Tracking chargé.";
+    }
+
+    async function renderFromSlider() {
+      if (!tracking) return;
+
+      const safeIdx = getSelectedIndexSafe();
+      minuteLabel.textContent = selectedMinuteLabel();
+
+      // seulement si on tombe exactement sur HT
+      if (Number(minuteSlider.value) === halftimeIndex) {
+        minuteSlider.value = String(safeIdx);
+      }
+
+      const built = buildFramesAroundSelected();
+      if (!built) {
+        info.textContent = "⚠️ Rien à afficher (fenêtre vide / joueur absent).";
+        return;
+      }
+
+      const { baseTraces, baseLayout } = built;
+
+      Plotly.newPlot("pitchChart", baseTraces, baseLayout, { responsive:true, displayModeBar:false })
+        .then(() => {
+          Plotly.addFrames("pitchChart", frames);
+          frameIdx = 0;
+          if (frames.length) {
+            Plotly.animate("pitchChart", [frames[0].name], { transition:{duration:0}, frame:{duration:0, redraw:false} });
+          }
+          // ✅ resize après rendu (flex)
+          setTimeout(() => Plotly.Plots.resize("pitchChart"), 50);
+        });
+    }
+
+    async function init() {
+      await loadMatches();
+      if (matchSelect.value) {
+        await loadPlayers(matchSelect.value);
+        await loadGoalsForMatch(matchSelect.value);
+      }
+
+      matchSelect.addEventListener("change", async () => {
+        await loadPlayers(matchSelect.value);
+        await loadGoalsForMatch(matchSelect.value);
+
+        tracking = null;
+        frames = [];
+        info.textContent = "";
+        playBtn.disabled = true;
+        pauseBtn.disabled = true;
+
+        minuteSlider.min = "0";
+        minuteSlider.max = "0";
+        minuteSlider.value = "0";
+        minuteLabel.textContent = "0";
+        sliderMarks.innerHTML = "";
+
+        Plotly.purge("pitchChart");
+      });
+
+      loadBtn.addEventListener("click", async () => {
+        await loadTracking();
+        await renderFromSlider();
+      });
+
+      // ✅ quand on change de joueur: rebuild slider (minutes jouées) + marks + rerender
+      playerSelect.addEventListener("change", async () => {
+        if (!tracking) return;
+        stop();
+        await buildFootballMinuteLabels(matchSelect.value);
+        renderSliderMarks();
+        await renderFromSlider();
+      });
+
+      minuteSlider.addEventListener("input", async () => {
+        if (!tracking) return;
+        stop();
+        await renderFromSlider();
+      });
+
+      playBtn.addEventListener("click", play);
+      pauseBtn.addEventListener("click", stop);
+    }
+
+    init().catch(err => {
+      info.textContent = "Erreur: " + err.message;
+      console.error(err);
+    });
+  </script>
+</body>
+</html>
