@@ -1,0 +1,33 @@
+# Python
+
+
+# Python cache
+__pycache__/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Application caches
+cache_positions/
+cache_stats/
+cache_tracking/
+
+# Large / sensitive data (do not version)
+datas/data/
+data/
+
+# Logs and local env
+*.log
+.env
+
+# OS / editor files
+.DS_Store
+.vscode/
+
+# Test / coverage outputs
+.pytest_cache/
+.coverage
+.lock
+*.lock

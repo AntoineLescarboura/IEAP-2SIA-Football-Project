@@ -1,0 +1,20 @@
+# Minimal .gitattributes for pushing only the 'Appli' folder
+
+# Let git detect text/binary automatically, but force LF for key text files
+* text=auto
+
+# Python
+*.py text eol=lf
+
+# Docs and config
+*.md text eol=lf
+*.json text eol=lf
+*.csv text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+
+# Common binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
